@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SerialPort } from "./types/webSerial";
 import {
   buildBrowserNotice,
@@ -45,6 +45,15 @@ function getInitialShowPrereleases(): boolean {
 export default function App() {
   const browserSupport = useMemo(() => detectBrowserSupport(), []);
   const [isBrave, setIsBrave] = useState(false);
+  const [compatListOpen, setCompatListOpen] = useState(false);
+  const compatDetailsRef = useRef<HTMLDetailsElement | null>(null);
+
+  const handleOpenCompatList = useCallback(() => {
+    setCompatListOpen(true);
+    window.requestAnimationFrame(() => {
+      compatDetailsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -331,6 +340,7 @@ export default function App() {
               : `https://github.com/${keyboard.repo}/releases`
           }
           releaseTag={selectedRelease?.tag}
+          onOpenCompatList={handleOpenCompatList}
         />
       )}
 
@@ -578,13 +588,6 @@ export default function App() {
         </section>
       )}
 
-      {step === "setup" && (
-        <EnvironmentGuide
-          releasesUrl={`https://github.com/${keyboard.repo}/releases`}
-          guideUrl={keyboard.links?.guide}
-        />
-      )}
-
       {/* STEP 2: BLE Pairing Deletion Warning */}
       {step === "ble_warning" && (
         <BlePairingWarning
@@ -777,6 +780,15 @@ export default function App() {
           </div>
         </section>
       )}
+
+      {/* Collapsible environment compatibility & troubleshooting drawers */}
+      <EnvironmentGuide
+        releasesUrl={`https://github.com/${keyboard.repo}/releases`}
+        guideUrl={keyboard.links?.guide}
+        compatOpen={compatListOpen}
+        onCompatOpenChange={setCompatListOpen}
+        compatDetailsRef={compatDetailsRef}
+      />
 
       {/* Collapsible developer & troubleshooting drawer */}
       <DebugToolPanel

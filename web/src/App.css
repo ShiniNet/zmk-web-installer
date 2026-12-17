@@ -871,34 +871,30 @@ code {
   word-break: break-all;
 }
 
-/* Environment guide & compatibility matrix */
-.env-guide-card {
-  margin-bottom: 18px;
-}
-
-.env-guide-header {
+/* Collapsible environment guide & troubleshooting drawers */
+.env-guide-stack {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
 }
 
-.env-guide-title {
-  margin: 0;
-  font-size: 17px;
-  color: #f8fafc;
+.guide-drawer {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 12px 16px;
 }
 
-.env-usb-pill {
-  font-size: 11px;
+.guide-drawer summary {
+  cursor: pointer;
+  font-size: 13.5px;
   font-weight: 700;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(37, 99, 235, 0.2);
-  border: 1px solid #3b82f6;
-  color: #bfdbfe;
+  color: #cbd5e1;
+}
+
+.guide-drawer-body {
+  margin-top: 12px;
 }
 
 .compat-table-wrap {

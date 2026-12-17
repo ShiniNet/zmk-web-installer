@@ -1,16 +1,18 @@
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import type { BrowserNotice } from "../browserSupport";
 
 interface BrowserCompatBannerProps {
   notice: BrowserNotice;
   releaseUrl?: string;
   releaseTag?: string;
+  onOpenCompatList?: () => void;
 }
 
 export function BrowserCompatBanner({
   notice,
   releaseUrl,
   releaseTag,
+  onOpenCompatList,
 }: BrowserCompatBannerProps) {
   const [copied, setCopied] = useState(false);
 
@@ -44,14 +46,19 @@ export function BrowserCompatBanner({
         ? "alert-warn"
         : "alert-info";
 
+  const hasActions =
+    Boolean(notice.showCopyUrlButton) ||
+    Boolean(notice.showManualReleaseLink && releaseUrl) ||
+    Boolean(notice.showCompatListButton && onOpenCompatList);
+
   return (
     <div className={`alert ${alertClass} compat-banner`} role="status">
       <div className="compat-banner-title">
-        {notice.severity === "danger" ? "⚠️ " : "ℹ️ "}
+        {notice.severity === "danger" ? "⚠️ " : notice.severity === "warn" ? "⚠️ " : "ℹ️ "}
         {notice.title}
       </div>
       <p className="compat-banner-body">{notice.body}</p>
-      {(notice.showCopyUrlButton || (notice.showManualReleaseLink && releaseUrl)) && (
+      {hasActions && (
         <div className="compat-banner-actions">
           {notice.showManualReleaseLink && releaseUrl && (
             <a
@@ -72,6 +79,15 @@ export function BrowserCompatBanner({
               {copied ? "✓ URL をコピーしました" : "このページの URL をコピー"}
             </button>
           )}
+          {notice.showCompatListButton && onOpenCompatList && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={onOpenCompatList}
+            >
+              対応 OS・ブラウザ一覧を見る ↓
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -81,132 +97,143 @@ export function BrowserCompatBanner({
 interface EnvironmentGuideProps {
   releasesUrl: string;
   guideUrl?: string;
+  compatOpen: boolean;
+  onCompatOpenChange: (open: boolean) => void;
+  compatDetailsRef?: RefObject<HTMLDetailsElement | null>;
 }
 
-export function EnvironmentGuide({ releasesUrl, guideUrl }: EnvironmentGuideProps) {
+export function EnvironmentGuide({
+  releasesUrl,
+  guideUrl,
+  compatOpen,
+  onCompatOpenChange,
+  compatDetailsRef,
+}: EnvironmentGuideProps) {
   return (
-    <section className="card env-guide-card" aria-label="対応環境とトラブルシューティング">
-      <div className="env-guide-header">
-        <div>
-          <div className="section-label" style={{ marginBottom: 4 }}>
-            動作環境・接続ガイド
+    <section className="env-guide-stack" aria-label="対応環境とトラブルシューティング">
+      <details
+        ref={compatDetailsRef}
+        className="guide-drawer"
+        open={compatOpen}
+        onToggle={(e) => onCompatOpenChange(e.currentTarget.open)}
+      >
+        <summary>対応 OS・ブラウザ一覧（USB / Web Serial API 専用）</summary>
+        <div className="guide-drawer-body">
+          <p className="muted" style={{ marginTop: 0, marginBottom: 12 }}>
+            本ツールはキーボードのブートローダーへ USB 経由（Web Serial API）で直接書き込みます。
+            <strong>PC 版 Google Chrome / Microsoft Edge</strong> を推奨しています（Trackpad Studio と異なり、Bluetooth / Bluefy 経由での書き込みはできません）。
+          </p>
+
+          <div className="compat-table-wrap">
+            <table className="compat-table">
+              <thead>
+                <tr>
+                  <th>OS</th>
+                  <th>ブラウザ</th>
+                  <th>自動書き込み</th>
+                  <th>備考</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Windows 10 / 11</td>
+                  <td>Chrome / Edge / Firefox 151+</td>
+                  <td><span className="compat-ok">◎ 対応</span></td>
+                  <td>Chrome / Edge 推奨（追加ドライバ不要）</td>
+                </tr>
+                <tr>
+                  <td>macOS</td>
+                  <td>Chrome / Edge / Firefox 151+</td>
+                  <td><span className="compat-ok">◎ 対応</span></td>
+                  <td>Safari は非対応</td>
+                </tr>
+                <tr>
+                  <td>ChromeOS</td>
+                  <td>Chrome</td>
+                  <td><span className="compat-ok">◎ 対応</span></td>
+                  <td>標準ブラウザでそのまま利用可能</td>
+                </tr>
+                <tr>
+                  <td>Linux</td>
+                  <td>Chrome / Edge / Firefox 151+</td>
+                  <td><span className="compat-ok">◎ 対応</span></td>
+                  <td><code>dialout</code>（Arch 系は <code>uucp</code>）権限が必要</td>
+                </tr>
+                <tr>
+                  <td>PC（非対応ブラウザ）</td>
+                  <td>Safari / Firefox 150 以下</td>
+                  <td><span className="compat-ng">✕ 非対応</span></td>
+                  <td>Web Serial API 未実装のため対応ブラウザを利用</td>
+                </tr>
+                <tr>
+                  <td>Android</td>
+                  <td>Chrome 148+ / その他</td>
+                  <td><span className="compat-partial">△ 環境依存</span></td>
+                  <td>
+                    Chrome 148 以降は USB-OTG で自動書き込み可（端末依存）。不可の場合は{" "}
+                    <a href={releasesUrl} target="_blank" rel="noopener noreferrer" className="inline-link">
+                      GitHub Releases ↗
+                    </a>{" "}
+                    から ZIP を取得し <code>XIAO-BOOT</code> へ手動コピー可
+                  </td>
+                </tr>
+                <tr>
+                  <td>iOS / iPadOS</td>
+                  <td>Safari / Chrome / Bluefy</td>
+                  <td><span className="compat-ng">✕ 非対応</span></td>
+                  <td>OS の USB 制限により非対応（Bluefy も BLE 専用のため不可）</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-          <h3 className="env-guide-title">対応 OS・ブラウザ</h3>
         </div>
-        <span className="env-usb-pill">USB（Web Serial API）専用</span>
-      </div>
+      </details>
 
-      <p className="muted" style={{ marginTop: 0, marginBottom: 12 }}>
-        本ツールはキーボードのブートローダーへ USB 経由で直接書き込むため、
-        <strong>PC 版 Google Chrome / Microsoft Edge</strong> が必要です（Trackpad Studio と異なり、Bluetooth / Bluefy 経由での書き込みはできません）。
-      </p>
-
-      <div className="compat-table-wrap">
-        <table className="compat-table">
-          <thead>
-            <tr>
-              <th>OS</th>
-              <th>ブラウザ</th>
-              <th>自動書き込み</th>
-              <th>備考</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Windows 10 / 11</td>
-              <td>Chrome / Edge</td>
-              <td><span className="compat-ok">◎ 対応</span></td>
-              <td>推奨環境（追加ドライバ不要）</td>
-            </tr>
-            <tr>
-              <td>macOS</td>
-              <td>Chrome / Edge</td>
-              <td><span className="compat-ok">◎ 対応</span></td>
-              <td>Safari・Firefox は非対応</td>
-            </tr>
-            <tr>
-              <td>ChromeOS</td>
-              <td>Chrome</td>
-              <td><span className="compat-ok">◎ 対応</span></td>
-              <td>標準ブラウザでそのまま利用可能</td>
-            </tr>
-            <tr>
-              <td>Linux</td>
-              <td>Chrome / Edge</td>
-              <td><span className="compat-ok">◎ 対応</span></td>
-              <td><code>dialout</code>（Arch 系は <code>uucp</code>）権限が必要</td>
-            </tr>
-            <tr>
-              <td>PC 各種</td>
-              <td>Firefox / Safari</td>
-              <td><span className="compat-ng">✕ 非対応</span></td>
-              <td>Web Serial API 未実装のため Chrome / Edge を利用</td>
-            </tr>
-            <tr>
-              <td>Android</td>
-              <td>Chrome 等</td>
-              <td><span className="compat-partial">△ 手動のみ</span></td>
-              <td>
-                自動不可。
-                <a href={releasesUrl} target="_blank" rel="noopener noreferrer" className="inline-link">
-                  GitHub Releases ↗
-                </a>
-                から ZIP を取得し USB-OTG で <code>XIAO-BOOT</code> へ手動コピー可
-              </td>
-            </tr>
-            <tr>
-              <td>iOS / iPadOS</td>
-              <td>Safari / Chrome / Bluefy</td>
-              <td><span className="compat-ng">✕ 非対応</span></td>
-              <td>OS の USB 制限により非対応（Bluefy も BLE 専用のため不可）</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <details className="troubleshoot-drawer">
+      <details className="guide-drawer">
         <summary>接続できないとき・困ったときは（よくある原因と対処）</summary>
-        <dl className="troubleshoot-list">
-          <div>
-            <dt>「ポートを開けませんでした」とエラーが出る（ポート競合）</dt>
-            <dd>
-              <strong>DYA Studio・IQS9151 Trackpad Studio・ZMK Studio・シリアルモニタ</strong> などの別タブやアプリがキーボードに接続しているとポート競合で失敗します。他のタブを閉じてから再試行してください。
-            </dd>
-          </div>
-          <div>
-            <dt>ポート一覧にキーボードやブートローダーが表示されない</dt>
-            <dd>
-              <strong>充電専用 USB-C ケーブル</strong> ではなく、<strong>データ通信対応ケーブル</strong> を使用しているか確認してください。また USB ハブ経由で認識が不安定な場合は PC の USB ポートへ直接接続してください。
-            </dd>
-          </div>
-          <div>
-            <dt>自動でブートローダーに切り替わらない</dt>
-            <dd>
-              旧バージョン（v1.x 等）や新品の XIAO BLE は自動移行（1200bps）に未対応です。基板上の <strong>リセットボタンを素早く 2 回押し</strong> てブートローダーに入ってからポートを選択してください。一度本ツール対応版を書き込めば、次回以降は自動で切り替わります。
-            </dd>
-          </div>
-          <div>
-            <dt>Linux でポートを開けない（Access denied / Failed to open）</dt>
-            <dd>
-              現在のユーザーを <code>dialout</code>（Arch 系では <code>uucp</code>）グループに追加して再ログインしてください（例: <code>sudo usermod -aG dialout $USER</code>）。
-            </dd>
-          </div>
-          <div>
-            <dt>設定リセット後に PC / スマホと Bluetooth 再接続できない</dt>
-            <dd>
-              リセット実行時は PC・スマホ側 OS の Bluetooth 設定から古い <code>LalapadGen2</code> のペアリング情報を削除してから再ペアリングしてください。
-            </dd>
-          </div>
-        </dl>
-        {guideUrl && (
-          <div className="troubleshoot-footer">
-            詳しい使い方・デフォルトキーマップは{" "}
-            <a href={guideUrl} target="_blank" rel="noopener noreferrer" className="inline-link">
-              LaLaPadGen2 使い方ガイド ↗
-            </a>{" "}
-            をご覧ください。
-          </div>
-        )}
+        <div className="guide-drawer-body">
+          <dl className="troubleshoot-list">
+            <div>
+              <dt>「ポートを開けませんでした」とエラーが出る（ポート競合）</dt>
+              <dd>
+                <strong>DYA Studio・IQS9151 Trackpad Studio・ZMK Studio・シリアルモニタ</strong> などの別タブやアプリがキーボードに接続しているとポート競合で失敗します。他のタブを閉じてから再試行してください。
+              </dd>
+            </div>
+            <div>
+              <dt>ポート一覧にキーボードやブートローダーが表示されない</dt>
+              <dd>
+                <strong>充電専用 USB-C ケーブル</strong> ではなく、<strong>データ通信対応ケーブル</strong> を使用しているか確認してください。また USB ハブ経由で認識が不安定な場合は PC の USB ポートへ直接接続してください。
+              </dd>
+            </div>
+            <div>
+              <dt>自動でブートローダーに切り替わらない</dt>
+              <dd>
+                旧バージョン（v1.x 等）や新品の XIAO BLE は自動移行（1200bps）に未対応です。基板上の <strong>リセットボタンを素早く 2 回押し</strong> てブートローダーに入ってからポートを選択してください。一度本ツール対応版を書き込めば、次回以降は自動で切り替わります。
+              </dd>
+            </div>
+            <div>
+              <dt>Linux でポートを開けない（Access denied / Failed to open）</dt>
+              <dd>
+                現在のユーザーを <code>dialout</code>（Arch 系では <code>uucp</code>）グループに追加して再ログインしてください（例: <code>sudo usermod -aG dialout $USER</code>）。
+              </dd>
+            </div>
+            <div>
+              <dt>設定リセット後に PC / スマホと Bluetooth 再接続できない</dt>
+              <dd>
+                リセット実行時は PC・スマホ側 OS の Bluetooth 設定から古い <code>LalapadGen2</code> のペアリング情報を削除してから再ペアリングしてください。
+              </dd>
+            </div>
+          </dl>
+          {guideUrl && (
+            <div className="troubleshoot-footer">
+              詳しい使い方・デフォルトキーマップは{" "}
+              <a href={guideUrl} target="_blank" rel="noopener noreferrer" className="inline-link">
+                LaLaPadGen2 使い方ガイド ↗
+              </a>{" "}
+              をご覧ください。
+            </div>
+          )}
+        </div>
       </details>
     </section>
   );

@@ -11,7 +11,7 @@ describe("detectBrowserSupport & buildBrowserNotice", () => {
   it("supports desktop Windows Chrome with Web Serial on HTTPS (no warning banner)", () => {
     const info = detectBrowserSupport({
       userAgent:
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
       platform: "Win32",
       maxTouchPoints: 0,
       hasSerial: true,
@@ -21,16 +21,32 @@ describe("detectBrowserSupport & buildBrowserNotice", () => {
     assert.equal(info.isWindows, true);
     assert.equal(info.isIOS, false);
     assert.equal(info.isSafari, false);
+    assert.equal(info.chromeMajorVersion, 148);
     assert.equal(buildBrowserNotice(info, false), null);
   });
 
-  it("detects iPadOS desktop-mode UA via MacIntel + maxTouchPoints > 1", () => {
+  it("supports desktop Firefox 151+ with native Web Serial (no warning banner)", () => {
+    const info = detectBrowserSupport({
+      userAgent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:151.0) Gecko/20100101 Firefox/151.0",
+      platform: "Win32",
+      maxTouchPoints: 0,
+      hasSerial: true,
+      isSecureContext: true,
+    });
+    assert.equal(info.isFirefox, true);
+    assert.equal(info.firefoxMajorVersion, 151);
+    assert.equal(info.canFlash, true);
+    assert.equal(buildBrowserNotice(info, false), null);
+  });
+
+  it("detects iPadOS desktop-mode UA via MacIntel + maxTouchPoints > 1 and blocks even if polyfilled", () => {
     const info = detectBrowserSupport({
       userAgent:
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15",
       platform: "MacIntel",
       maxTouchPoints: 5,
-      hasSerial: false,
+      hasSerial: true,
       isSecureContext: true,
     });
     assert.equal(info.isIPadOS, true);
@@ -44,6 +60,7 @@ describe("detectBrowserSupport & buildBrowserNotice", () => {
     assert.match(notice.title, /iPadOS/);
     assert.match(notice.body, /Bluefy/);
     assert.equal(notice.showCopyUrlButton, true);
+    assert.equal(notice.showCompatListButton, true);
   });
 
   it("detects iOS Bluefy and explains USB-only limitation", () => {
@@ -63,31 +80,60 @@ describe("detectBrowserSupport & buildBrowserNotice", () => {
     assert.match(notice.body, /Bluefy は Bluetooth 専用/);
   });
 
-  it("detects Android Chrome and provides manual ZIP release link + URL copy", () => {
-    const info = detectBrowserSupport({
+  it("handles Android browsers across no-serial, Chrome 138-147 (BT-only), and Chrome 148+ (USB)", () => {
+    const noSerial = detectBrowserSupport({
       userAgent:
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36",
+        "Mozilla/5.0 (Android 14; Mobile; rv:136.0) Gecko/136.0 Firefox/136.0",
       platform: "Linux armv8l",
       maxTouchPoints: 5,
       hasSerial: false,
       isSecureContext: true,
     });
-    assert.equal(info.isAndroid, true);
-    assert.equal(info.isLinux, false);
-    assert.equal(info.canFlash, false);
+    assert.equal(noSerial.isAndroid, true);
+    assert.equal(noSerial.isLinux, false);
+    assert.equal(noSerial.canFlash, false);
+    const noSerialNotice = buildBrowserNotice(noSerial, false);
+    assert.ok(noSerialNotice);
+    assert.equal(noSerialNotice.severity, "danger");
+    assert.equal(noSerialNotice.showManualReleaseLink, true);
+    assert.equal(noSerialNotice.showCopyUrlButton, true);
 
-    const notice = buildBrowserNotice(info, false);
-    assert.ok(notice);
-    assert.equal(notice.severity, "danger");
-    assert.equal(notice.showManualReleaseLink, true);
-    assert.equal(notice.showCopyUrlButton, true);
+    const chrome140 = detectBrowserSupport({
+      userAgent:
+        "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+      platform: "Linux armv8l",
+      maxTouchPoints: 5,
+      hasSerial: true,
+      isSecureContext: true,
+    });
+    const chrome140Notice = buildBrowserNotice(chrome140, false);
+    assert.ok(chrome140Notice);
+    assert.equal(chrome140Notice.severity, "warn");
+    assert.match(chrome140Notice.title, /Chrome 140/);
+    assert.equal(chrome140Notice.showManualReleaseLink, true);
+
+    const chrome148 = detectBrowserSupport({
+      userAgent:
+        "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36",
+      platform: "Linux armv8l",
+      maxTouchPoints: 5,
+      hasSerial: true,
+      isSecureContext: true,
+    });
+    assert.equal(chrome148.canFlash, true);
+    const chrome148Notice = buildBrowserNotice(chrome148, false);
+    assert.ok(chrome148Notice);
+    assert.equal(chrome148Notice.severity, "info");
+    assert.match(chrome148Notice.title, /Android/);
+    assert.equal(chrome148Notice.showManualReleaseLink, true);
+    assert.equal(chrome148Notice.showCompatListButton, true);
   });
 
   it("detects in-app browsers such as LINE and X/Twitter", () => {
     const lineInfo = detectBrowserSupport({
       userAgent:
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari Line/14.2.0",
-      platform: "iPhone",
+        "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/134.0.0.0 Mobile Safari/537.36 Line/14.2.0",
+      platform: "Linux armv8l",
       maxTouchPoints: 5,
       hasSerial: false,
       isSecureContext: true,
@@ -100,7 +146,7 @@ describe("detectBrowserSupport & buildBrowserNotice", () => {
     assert.equal(notice.showCopyUrlButton, true);
   });
 
-  it("detects desktop Firefox and macOS Safari as unsupported", () => {
+  it("detects legacy Firefox (without serial) and macOS Safari as unsupported", () => {
     const firefox = detectBrowserSupport({
       userAgent:
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0",
@@ -111,6 +157,7 @@ describe("detectBrowserSupport & buildBrowserNotice", () => {
     });
     const ffNotice = buildBrowserNotice(firefox, false);
     assert.ok(ffNotice);
+    assert.equal(ffNotice.severity, "danger");
     assert.match(ffNotice.title, /Firefox/);
 
     const safari = detectBrowserSupport({
@@ -125,13 +172,14 @@ describe("detectBrowserSupport & buildBrowserNotice", () => {
     assert.equal(safari.isIOS, false);
     const sfNotice = buildBrowserNotice(safari, false);
     assert.ok(sfNotice);
+    assert.equal(sfNotice.severity, "danger");
     assert.match(sfNotice.title, /Safari/);
   });
 
   it("shows info notice on Brave and Linux Chrome while allowing flashing", () => {
     const winChrome = detectBrowserSupport({
       userAgent:
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/148.0.0.0 Safari/537.36",
       platform: "Win32",
       maxTouchPoints: 0,
       hasSerial: true,
@@ -144,7 +192,7 @@ describe("detectBrowserSupport & buildBrowserNotice", () => {
 
     const linuxChrome = detectBrowserSupport({
       userAgent:
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/134.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/148.0.0.0 Safari/537.36",
       platform: "Linux x86_64",
       maxTouchPoints: 0,
       hasSerial: true,
@@ -161,7 +209,7 @@ describe("detectBrowserSupport & buildBrowserNotice", () => {
   it("blocks flashing in non-HTTPS insecure context", () => {
     const info = detectBrowserSupport({
       userAgent:
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/148.0.0.0 Safari/537.36",
       platform: "Win32",
       maxTouchPoints: 0,
       hasSerial: true,

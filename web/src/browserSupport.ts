@@ -21,6 +21,8 @@ export interface BrowserSupportInfo {
   inAppBrowserName: string | null;
   isFirefox: boolean;
   isSafari: boolean;
+  chromeMajorVersion: number | null;
+  firefoxMajorVersion: number | null;
   canFlash: boolean;
 }
 
@@ -30,6 +32,7 @@ export interface BrowserNotice {
   body: string;
   showCopyUrlButton?: boolean;
   showManualReleaseLink?: boolean;
+  showCompatListButton?: boolean;
   disabledReason?: string;
 }
 
@@ -64,6 +67,13 @@ function detectInAppBrowserName(ua: string): string | null {
   return null;
 }
 
+function parseMajorVersion(ua: string, pattern: RegExp): number | null {
+  const m = ua.match(pattern);
+  if (!m) return null;
+  const n = Number.parseInt(m[1], 10);
+  return Number.isFinite(n) ? n : null;
+}
+
 export function detectBrowserSupport(override?: Partial<BrowserEnvSnapshot>): BrowserSupportInfo {
   const env: BrowserEnvSnapshot = {
     ...readCurrentEnv(),
@@ -88,6 +98,12 @@ export function detectBrowserSupport(override?: Partial<BrowserEnvSnapshot>): Br
     /Safari/i.test(ua) &&
     !/Chrome|Chromium|CriOS|Edg|EdgiOS|OPR|Opera|Firefox|FxiOS/i.test(ua);
 
+  const chromeMajorVersion = parseMajorVersion(ua, /\b(?:Chrome|Chromium|Edg)\/(\d+)/i);
+  const firefoxMajorVersion = parseMajorVersion(ua, /\bFirefox\/(\d+)/i);
+
+  // iOS / iPadOS cannot perform USB Web Serial flashing even if a polyfill exists
+  const canFlash = env.hasSerial && env.isSecureContext && !isIOS;
+
   return {
     hasSerial: env.hasSerial,
     isSecureContext: env.isSecureContext,
@@ -103,7 +119,9 @@ export function detectBrowserSupport(override?: Partial<BrowserEnvSnapshot>): Br
     inAppBrowserName,
     isFirefox,
     isSafari,
-    canFlash: env.hasSerial && env.isSecureContext,
+    chromeMajorVersion,
+    firefoxMajorVersion,
+    canFlash,
   };
 }
 
@@ -130,7 +148,24 @@ export function buildBrowserNotice(
       title: "安全な接続（HTTPS）ではないため書き込みできません",
       body: "Web Serial API は HTTPS（または localhost）環境でのみ動作します。公式 URL（https://shininet.github.io/zmk-web-installer/）からアクセスしてください。",
       showCopyUrlButton: true,
+      showCompatListButton: true,
       disabledReason: "HTTPS 環境でのみ書き込みできます",
+    };
+  }
+
+  // iOS / iPadOS is always unsupported for USB DFU flashing
+  if (info.isIOS) {
+    const deviceLabel = info.isIPadOS ? "iPadOS" : "iOS";
+    const bluefyNote = info.isBluefy
+      ? "（Bluefy は Bluetooth 専用のため、USB 書き込みには利用できません）"
+      : "（Trackpad Studio と異なり Bluetooth 書き込みはできないため、Bluefy アプリでも非対応です）";
+    return {
+      severity: "danger",
+      title: `${deviceLabel} はファームウェアの自動書き込みに非対応です`,
+      body: `本ツールは USB 経由（Web Serial API）でブートローダーへ直接書き込むため、${deviceLabel} からは利用できません${bluefyNote}。PC（Windows / macOS / Linux / Chromebook）版の Google Chrome または Microsoft Edge で開いてください。`,
+      showCopyUrlButton: true,
+      showCompatListButton: true,
+      disabledReason: `${deviceLabel} は USB 自動書き込み非対応です`,
     };
   }
 
@@ -139,51 +174,61 @@ export function buildBrowserNotice(
       return {
         severity: "danger",
         title: `${info.inAppBrowserName ?? "アプリ内ブラウザ"} では USB 書き込みに非対応です`,
-        body: info.isIOS || info.isAndroid
-          ? "アプリ内ブラウザおよびスマートフォンからは USB 書き込みができません。下のボタンで URL をコピーし、PC（Windows / macOS / Linux / Chromebook）版の Google Chrome または Microsoft Edge で開いてください。"
+        body: info.isAndroid
+          ? "アプリ内ブラウザでは USB 書き込みができません。URL をコピーして Chrome 最新版、または PC 版 Google Chrome / Microsoft Edge で開き直してください。"
           : "アプリ内ブラウザでは Web Serial API が利用できません。URL をコピーし、PC 版の Google Chrome または Microsoft Edge で開き直してください。",
         showCopyUrlButton: true,
         showManualReleaseLink: info.isAndroid,
-        disabledReason: "アプリ内ブラウザは非対応です（PC 版 Chrome / Edge をご利用ください）",
-      };
-    }
-
-    if (info.isIOS) {
-      const deviceLabel = info.isIPadOS ? "iPadOS" : "iOS";
-      const bluefyNote = info.isBluefy
-        ? "（Bluefy は Bluetooth 専用のため、USB 書き込みには利用できません）"
-        : "（Trackpad Studio と異なり Bluetooth 書き込みはできないため、Bluefy アプリでも非対応です）";
-      return {
-        severity: "danger",
-        title: `${deviceLabel} はファームウェアの自動書き込みに非対応です`,
-        body: `本ツールは USB 経由（Web Serial API）でブートローダーへ直接書き込むため、${deviceLabel} からは利用できません${bluefyNote}。PC（Windows / macOS / Linux / Chromebook）版の Google Chrome または Microsoft Edge で開いてください。`,
-        showCopyUrlButton: true,
-        disabledReason: `${deviceLabel} は USB 自動書き込み非対応です`,
+        showCompatListButton: true,
+        disabledReason: "アプリ内ブラウザは非対応です（Chrome / Edge 等をご利用ください）",
       };
     }
 
     if (info.isAndroid) {
       return {
         severity: "danger",
-        title: "Android ブラウザは USB 自動書き込み（Web Serial）に非対応です",
-        body: "Android 版 Chrome 等は標準の USB Web Serial に非対応のため、PC 版 Google Chrome / Microsoft Edge の利用を推奨します。Android 単体で更新する場合は、下のリンクから公式リリース ZIP をダウンロード・展開し、USB-OTG 接続で XIAO-BOOT ドライブへ .uf2 を手動コピーしてください。",
+        title: "お使いの Android ブラウザは USB 自動書き込み（Web Serial）に非対応です",
+        body: "PC 版 Google Chrome / Microsoft Edge、または Android 版 Chrome 148 以降をご利用ください。Android 単体で手動更新する場合は、下のリンクから公式リリース ZIP をダウンロード・展開し、USB-OTG 接続で XIAO-BOOT ドライブへ .uf2 をコピーしてください。",
         showCopyUrlButton: true,
         showManualReleaseLink: true,
-        disabledReason: "Android ブラウザは USB 自動書き込み非対応です（手動 ZIP ダウンロードをご利用ください）",
+        showCompatListButton: true,
+        disabledReason: "お使いのブラウザは Web Serial 非対応です（Chrome 最新版または手動 ZIP ダウンロードをご利用ください）",
       };
     }
 
     const browserLabel = info.isFirefox
-      ? "Firefox"
+      ? "お使いの Firefox（旧バージョンまたは無効設定）"
       : info.isSafari
         ? "Safari"
         : "このブラウザ";
     return {
       severity: "danger",
       title: `${browserLabel} は Web Serial API（USB 書き込み）に非対応です`,
-      body: "ファームウェアの自動書き込みには PC 版の Google Chrome または Microsoft Edge が必要です（Firefox / Safari は非対応）。下のボタンで URL をコピーして Chrome / Edge で開いてください。",
+      body: "ファームウェアの自動書き込みには PC 版の Google Chrome・Microsoft Edge（または Firefox 151 以降）が必要です（Safari は非対応）。下のボタンで URL をコピーして対応ブラウザで開いてください。",
       showCopyUrlButton: true,
-      disabledReason: `${browserLabel} は Web Serial API 非対応です（Chrome / Edge をご利用ください）`,
+      showCompatListButton: true,
+      disabledReason: `${browserLabel} は Web Serial API 非対応です`,
+    };
+  }
+
+  // Android with navigator.serial present: Chrome 138–147 only had Bluetooth RFCOMM; USB landed in Chrome 148+
+  if (info.isAndroid) {
+    if (info.chromeMajorVersion !== null && info.chromeMajorVersion < 148) {
+      return {
+        severity: "warn",
+        title: `Android 版 Chrome ${info.chromeMajorVersion} では USB 書き込みが動作しない場合があります`,
+        body: "Android で USB 接続（CDC-ACM）の Web Serial を利用するには Chrome 148 以降が必要です。Chrome を最新版に更新するか、PC 版 Chrome / Edge、または下のリンクから公式リリース ZIP を取得して手動コピーしてください。",
+        showManualReleaseLink: true,
+        showCopyUrlButton: true,
+        showCompatListButton: true,
+      };
+    }
+    return {
+      severity: "info",
+      title: "Android ブラウザ（Web Serial 対応環境）を検出しました",
+      body: "USB-OTG ケーブルで直接書き込みを試行できますが、端末や OS の USB 権限によっては接続が不安定な場合があります。うまくいかない場合は PC 版 Chrome / Edge、または下のリンクから公式リリース ZIP を取得して XIAO-BOOT へ手動コピーしてください。",
+      showManualReleaseLink: true,
+      showCompatListButton: true,
     };
   }
 
@@ -192,6 +237,7 @@ export function buildBrowserNotice(
       severity: "info",
       title: "Brave ブラウザをご利用中です",
       body: "Brave でも通常は USB 書き込み可能ですが、ポート認識や DFU 転送が不安定な場合は Google Chrome または Microsoft Edge をお試しください。",
+      showCompatListButton: true,
     };
   }
 
@@ -291,7 +337,7 @@ export function formatSerialError(
       return {
         code,
         message: "お使いのブラウザは Web Serial API に対応していません。",
-        hint: "PC 版の Google Chrome または Microsoft Edge でページを開き直してください。",
+        hint: "PC 版の Google Chrome・Microsoft Edge（または Firefox 151 以降）でページを開き直してください。",
       };
 
     case "port_busy":
