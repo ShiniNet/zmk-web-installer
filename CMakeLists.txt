@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: MIT
+
+zephyr_library()
+zephyr_library_sources_ifdef(CONFIG_ZMK_WEB_INSTALLER_METADATA src/fw_metadata.c)
+zephyr_library_sources_ifdef(CONFIG_ZMK_WEB_INSTALLER_RESET_AUTOBOOT src/reset_autoboot.c)
+zephyr_library_sources_ifdef(CONFIG_ZMK_WEB_INSTALLER_1200_BAUD_TRIGGER src/cdc_bootloader_trigger.c)

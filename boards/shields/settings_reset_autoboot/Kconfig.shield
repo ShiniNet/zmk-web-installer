@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: MIT
+
+config SHIELD_SETTINGS_RESET_AUTOBOOT
+    def_bool $(shields_list_contains,settings_reset_autoboot)

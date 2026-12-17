@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: MIT
+
+menu "ZMK Web Installer Helper"
+
+config ZMK_WEB_INSTALLER_METADATA
+    bool "Embed firmware identity metadata string in flash (.rodata)"
+    default n
+    help
+      Embeds a static metadata string (side, role, keyboard ID, version) in flash
+      so installers can identify the flashed firmware from CURRENT.UF2 or inspection.
+
+if ZMK_WEB_INSTALLER_METADATA
+
+config ZMK_WEB_INSTALLER_KEYBOARD_ID
+    string "Keyboard identifier"
+    default "unknown"
+
+config ZMK_WEB_INSTALLER_SIDE
+    string "Keyboard half side (left, right, single)"
+    default "single"
+
+config ZMK_WEB_INSTALLER_ROLE
+    string "Split role (central, peripheral, standalone)"
+    default "standalone"
+
+config ZMK_WEB_INSTALLER_VERSION
+    string "Firmware version string"
+    default "dev"
+
+endif # ZMK_WEB_INSTALLER_METADATA
+
+config ZMK_WEB_INSTALLER_RESET_AUTOBOOT
+    bool "Automatically enter bootloader after ZMK_SETTINGS_RESET_ON_START"
+    depends on ZMK_SETTINGS_RESET_ON_START
+    select REBOOT
+    default n
+    help
+      After ZMK clears NVS/settings on boot, waits briefly and reboots into
+      UF2/DFU bootloader mode automatically (when USB VBUS is connected on nRF52).
+
+config ZMK_WEB_INSTALLER_RESET_AUTOBOOT_DELAY_MS
+    int "Delay before rebooting into bootloader after settings reset (ms)"
+    depends on ZMK_WEB_INSTALLER_RESET_AUTOBOOT
+    default 600
+    range 100 5000
+
+config ZMK_WEB_INSTALLER_1200_BAUD_TRIGGER
+    bool "Enter bootloader when host opens USB CDC ACM at 1200 baud"
+    depends on USB_CDC_ACM
+    select CDC_ACM_DTE_RATE_CALLBACK_SUPPORT
+    select REBOOT
+    default n
+    help
+      Registers an event-driven CDC ACM DTE baud rate callback (zero polling,
+      zero idle power impact) on the active USB CDC ACM UART and reboots into
+      UF2/DFU bootloader mode when the host sets baud rate to 1200 bps.
+
+endmenu

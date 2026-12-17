@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "keyboards": [
+    {
+      "id": "lalapadgen2",
+      "name": "LaLaPad Gen2",
+      "board": "xiao_ble",
+      "mcu": "nRF52840",
+      "repo": "ShiniNet/zmk-config-LalaPadGen2",
+      "variants": [
+        {
+          "id": "right_central",
+          "label": "右手親機（デフォルト）",
+          "centralSide": "right",
+          "zipPattern": "*right_central*.zip",
+          "halves": [
+            {
+              "order": 1,
+              "side": "right",
+              "role": "central",
+              "label": "右手側（セントラル／親機）",
+              "uf2Pattern": "*right_central*.uf2"
+            },
+            {
+              "order": 2,
+              "side": "left",
+              "role": "peripheral",
+              "label": "左手側（ペリフェラル／子機）",
+              "uf2Pattern": "*left_peripheral*.uf2"
+            }
+          ]
+        },
+        {
+          "id": "left_central",
+          "label": "左手親機（オプション）",
+          "centralSide": "left",
+          "zipPattern": "*left_central*.zip",
+          "halves": [
+            {
+              "order": 1,
+              "side": "left",
+              "role": "central",
+              "label": "左手側（セントラル／親機）",
+              "uf2Pattern": "*left_central*.uf2"
+            },
+            {
+              "order": 2,
+              "side": "right",
+              "role": "peripheral",
+              "label": "右手側（ペリフェラル／子機）",
+              "uf2Pattern": "*right_peripheral*.uf2"
+            }
+          ]
+        }
+      ],
+      "links": {
+        "studio": "https://studio.dya.cormoran.works/",
+        "trackpadStudio": "https://shininet.github.io/zmk-driver-iqs9151/",
+        "guide": "https://github.com/ShiniNet/LaLaPadGen2/blob/main/guide/HowtoUse.md"
+      }
+    }
+  ]
+}
