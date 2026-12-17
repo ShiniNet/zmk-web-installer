@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { SerialPort } from "../types/webSerial";
+import { formatSerialError, type FormattedSerialError } from "../browserSupport";
 import {
   flashHalfSequence,
   formatPortLabel,
@@ -32,6 +33,7 @@ interface HalfFlashStepProps {
   resetUf2: ParsedUf2 | null;
   resetIsAutoboot: boolean;
   grantedPorts: SerialPort[];
+  isLinux?: boolean;
   onPortsChanged: () => Promise<void>;
   onLog: (msg: string) => void;
   onBack: () => void;
@@ -61,6 +63,7 @@ export function HalfFlashStep({
   resetUf2,
   resetIsAutoboot,
   grantedPorts,
+  isLinux = false,
   onPortsChanged,
   onLog,
   onBack,
@@ -70,7 +73,11 @@ export function HalfFlashStep({
   const [stage, setStage] = useState<HalfFlashStage>("idle");
   const [stageMessage, setStageMessage] = useState<string>("");
   const [progress, setProgress] = useState<DfuProgress | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorInfo, setErrorInfo] = useState<{
+    message: string;
+    hint?: string;
+    technicalDetail?: string;
+  } | null>(null);
   const [needsManualBoot, setNeedsManualBoot] = useState(false);
   const [resetAlreadyDone, setResetAlreadyDone] = useState(false);
   const [mismatchPort, setMismatchPort] = useState<SerialPort | null>(null);
@@ -89,7 +96,7 @@ export function HalfFlashStep({
     optsOverride: { skipReset?: boolean; skipIdentityCheck?: boolean } = {},
   ) => {
     setBusy(true);
-    setErrorMsg(null);
+    setErrorInfo(null);
     setNeedsManualBoot(false);
     setMismatchPort(null);
     setProgress(null);
@@ -126,22 +133,27 @@ export function HalfFlashStep({
       } else if (res.status === "identity_mismatch") {
         setMismatchPort(port);
         setStage("idle");
-        setErrorMsg(res.message);
+        setErrorInfo({ message: res.message });
       } else if (res.status === "manual_bootloader_needed") {
         setNeedsManualBoot(true);
         setStage("idle");
-        setErrorMsg(res.message);
+        setErrorInfo({ message: res.message });
       } else if (res.status === "manual_reenter_after_reset_needed") {
         setResetAlreadyDone(true);
         setNeedsManualBoot(true);
         setStage("idle");
-        setErrorMsg(res.message);
+        setErrorInfo({ message: res.message });
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setErrorMsg(msg);
+      const raw = err instanceof Error ? err.message : String(err);
+      const formatted: FormattedSerialError = formatSerialError(err, { isLinux });
+      setErrorInfo({
+        message: formatted.message,
+        hint: formatted.hint,
+        technicalDetail: formatted.technicalDetail,
+      });
       setStage("idle");
-      onLog(`[${halfTitle}] ERROR: ${msg}`);
+      onLog(`[${halfTitle}] ERROR: ${raw}`);
     } finally {
       abortRef.current = null;
       setBusy(false);
@@ -151,7 +163,7 @@ export function HalfFlashStep({
 
   const handlePickAndFlash = async (mode: "bootloader" | "auto", skipResetOverride = false) => {
     if (!navigator.serial) return;
-    setErrorMsg(null);
+    setErrorInfo(null);
     setMismatchPort(null);
     try {
       const filters =
@@ -170,7 +182,12 @@ export function HalfFlashStep({
         onLog("Port picker cancelled by user.");
         return;
       }
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      const formatted = formatSerialError(err, { isLinux });
+      setErrorInfo({
+        message: formatted.message,
+        hint: formatted.hint,
+        technicalDetail: formatted.technicalDetail,
+      });
     }
   };
 
@@ -205,9 +222,15 @@ export function HalfFlashStep({
         </div>
       )}
 
-      {errorMsg && (
-        <div className="alert alert-danger">
-          <strong>案内 / 警告:</strong> {errorMsg}
+      {errorInfo && (
+        <div className="alert alert-danger" role="alert">
+          <div>
+            <strong>案内 / 警告:</strong> {errorInfo.message}
+          </div>
+          {errorInfo.hint && <div className="alert-hint">※ {errorInfo.hint}</div>}
+          {errorInfo.technicalDetail && (
+            <div className="alert-detail">詳細: {errorInfo.technicalDetail}</div>
+          )}
           {mismatchPort && !busy && (
             <div style={{ marginTop: 10 }}>
               <button

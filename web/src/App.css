@@ -823,3 +823,196 @@ code {
 .modal-actions .btn {
   width: 100%;
 }
+
+/* Browser compatibility banner */
+.compat-banner-title {
+  font-weight: 700;
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+
+.compat-banner-body {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.compat-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.compat-banner-actions a.btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.disabled-reason {
+  color: #fca5a5;
+  font-weight: 600;
+}
+
+/* Error hint & detail inside alerts */
+.alert-hint {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.55;
+  opacity: 0.92;
+}
+
+.alert-detail {
+  margin-top: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  opacity: 0.75;
+  word-break: break-all;
+}
+
+/* Environment guide & compatibility matrix */
+.env-guide-card {
+  margin-bottom: 18px;
+}
+
+.env-guide-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.env-guide-title {
+  margin: 0;
+  font-size: 17px;
+  color: #f8fafc;
+}
+
+.env-usb-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.2);
+  border: 1px solid #3b82f6;
+  color: #bfdbfe;
+}
+
+.compat-table-wrap {
+  overflow-x: auto;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  background: #0f172a;
+}
+
+.compat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.compat-table th,
+.compat-table td {
+  padding: 9px 12px;
+  text-align: left;
+  border-bottom: 1px solid #1e293b;
+  vertical-align: top;
+}
+
+.compat-table th {
+  font-size: 12px;
+  font-weight: 700;
+  color: #94a3b8;
+  background: rgba(30, 41, 59, 0.7);
+  white-space: nowrap;
+}
+
+.compat-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.compat-ok,
+.compat-partial,
+.compat-ng {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.compat-ok {
+  background: rgba(22, 163, 74, 0.2);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.4);
+}
+
+.compat-partial {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.compat-ng {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+
+.inline-link {
+  color: #60a5fa;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.inline-link:hover {
+  color: #93c5fd;
+}
+
+.troubleshoot-drawer {
+  margin-top: 14px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.troubleshoot-drawer summary {
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.troubleshoot-list {
+  margin: 12px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.troubleshoot-list dt {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #f8fafc;
+  margin-bottom: 4px;
+}
+
+.troubleshoot-list dd {
+  margin: 0;
+  font-size: 13px;
+  color: #94a3b8;
+  line-height: 1.55;
+}
+
+.troubleshoot-footer {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #1e293b;
+  font-size: 12.5px;
+  color: #94a3b8;
+}

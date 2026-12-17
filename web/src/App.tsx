@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { SerialPort } from "./types/webSerial";
+import {
+  buildBrowserNotice,
+  detectBrowserSupport,
+  detectIsBrave,
+} from "./browserSupport";
 import {
   fetchKeyboardManifest,
   getKeyboardById,
@@ -13,6 +18,7 @@ import type {
 } from "./catalog/types";
 import { BlePairingWarning } from "./components/BlePairingWarning";
 import { DebugToolPanel } from "./components/DebugToolPanel";
+import { BrowserCompatBanner, EnvironmentGuide } from "./components/EnvironmentGuide";
 import { HalfFlashStep, type HalfFlashCompletion } from "./components/HalfFlashStep";
 import { formatPortLabel } from "./dfu/nrfSerialDfu";
 
@@ -36,24 +42,25 @@ function getInitialShowPrereleases(): boolean {
   return param === "1" || param === "true" || param === "yes";
 }
 
-function detectBrowserNote(): string | null {
-  if (typeof navigator === "undefined") return null;
-  const ua = navigator.userAgent.toLowerCase();
-  if (ua.includes("iphone") || ua.includes("ipad") || ua.includes("ipod")) {
-    return "iOS / iPadOS は OS およびブラウザの USB 制限により直接書き込みに非対応です。PC（Windows / macOS / Linux / Chromebook）版の Chrome または Edge からアクセスしてください。";
-  }
-  if (ua.includes("android")) {
-    return "Android 版 Chrome は標準 Web Serial（USB）に非対応のため、PC 版 Chrome / Edge の利用を推奨します（Android 単体で行う場合はリリース ZIP を展開し、ファイルアプリから XIAO-BOOT ドライブへ手動コピーしてください）。";
-  }
-  if (!("serial" in navigator) || !navigator.serial) {
-    return "お使いのブラウザは Web Serial API に非対応です。PC 版の Google Chrome または Microsoft Edge で開いてください（Firefox / Safari 非対応）。";
-  }
-  return null;
-}
-
 export default function App() {
-  const browserWarning = detectBrowserNote();
-  const hasWebSerial = typeof navigator !== "undefined" && "serial" in navigator && Boolean(navigator.serial);
+  const browserSupport = useMemo(() => detectBrowserSupport(), []);
+  const [isBrave, setIsBrave] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void detectIsBrave().then((result) => {
+      if (active) setIsBrave(result);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const browserNotice = useMemo(
+    () => buildBrowserNotice(browserSupport, isBrave),
+    [browserSupport, isBrave],
+  );
+  const canFlashInBrowser = browserSupport.canFlash;
 
   const [step, setStep] = useState<WizardStep>("setup");
   const [keyboardId, setKeyboardId] = useState<string>(() => getInitialKeyboardId());
@@ -315,10 +322,16 @@ export default function App() {
         </nav>
       </header>
 
-      {browserWarning && (
-        <div className="alert alert-danger">
-          <strong>動作環境のご案内：</strong> {browserWarning}
-        </div>
+      {browserNotice && (
+        <BrowserCompatBanner
+          notice={browserNotice}
+          releaseUrl={
+            selectedRelease?.htmlUrl && selectedRelease.htmlUrl !== "#"
+              ? selectedRelease.htmlUrl
+              : `https://github.com/${keyboard.repo}/releases`
+          }
+          releaseTag={selectedRelease?.tag}
+        />
       )}
 
       {/* STEP 1: Setup */}
@@ -539,13 +552,20 @@ export default function App() {
 
           <div className="wizard-nav">
             <div className="muted">
-              両手分を <strong>片方ずつ</strong> 順番に USB-C 接続して書き込みます。
+              {!canFlashInBrowser && browserNotice?.disabledReason ? (
+                <span className="disabled-reason">{browserNotice.disabledReason}</span>
+              ) : (
+                <>
+                  両手分を <strong>片方ずつ</strong> 順番に USB-C 接続して書き込みます。
+                </>
+              )}
             </div>
             <button
               type="button"
               className="btn btn-primary btn-lg"
+              title={!canFlashInBrowser ? browserNotice?.disabledReason : undefined}
               disabled={
-                !hasWebSerial ||
+                !canFlashInBrowser ||
                 preparing ||
                 (sourceMode === "release" && !selectedRelease) ||
                 (sourceMode === "local" && !localPlan)
@@ -556,6 +576,13 @@ export default function App() {
             </button>
           </div>
         </section>
+      )}
+
+      {step === "setup" && (
+        <EnvironmentGuide
+          releasesUrl={`https://github.com/${keyboard.repo}/releases`}
+          guideUrl={keyboard.links?.guide}
+        />
       )}
 
       {/* STEP 2: BLE Pairing Deletion Warning */}
@@ -583,6 +610,7 @@ export default function App() {
           resetUf2={activePlan.resetUf2}
           resetIsAutoboot={activePlan.resetIsAutoboot}
           grantedPorts={grantedPorts}
+          isLinux={browserSupport.isLinux}
           onPortsChanged={refreshPorts}
           onLog={appendLog}
           onBack={() => setStep(doReset ? "ble_warning" : "setup")}
@@ -665,6 +693,7 @@ export default function App() {
           resetUf2={activePlan.resetUf2}
           resetIsAutoboot={activePlan.resetIsAutoboot}
           grantedPorts={grantedPorts}
+          isLinux={browserSupport.isLinux}
           onPortsChanged={refreshPorts}
           onLog={appendLog}
           onBack={() => setStep("flash_central")}
