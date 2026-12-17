@@ -30,6 +30,12 @@ function getInitialKeyboardId(): string {
   return getKeyboardById(param).id;
 }
 
+function getInitialShowPrereleases(): boolean {
+  if (typeof window === "undefined") return false;
+  const param = (new URLSearchParams(window.location.search).get("prerelease") ?? "").toLowerCase();
+  return param === "1" || param === "true" || param === "yes";
+}
+
 function detectBrowserNote(): string | null {
   if (typeof navigator === "undefined") return null;
   const ua = navigator.userAgent.toLowerCase();
@@ -56,6 +62,7 @@ export default function App() {
   const [sourceMode, setSourceMode] = useState<SourceMode>("release");
   const [manifest, setManifest] = useState<KeyboardReleaseManifest | null>(null);
   const [manifestLoading, setManifestLoading] = useState<boolean>(true);
+  const [showPrereleases, setShowPrereleases] = useState<boolean>(() => getInitialShowPrereleases());
   const [selectedTag, setSelectedTag] = useState<string>("");
   const [variantId, setVariantId] = useState<"right_central" | "left_central">("right_central");
   const [doReset, setDoReset] = useState<boolean>(true);
@@ -125,7 +132,12 @@ export default function App() {
         if (cancelled) return;
         setManifest(m);
         if (m && m.releases.length > 0) {
-          const first = m.releases[0];
+          const hasStable = m.releases.some((r) => !r.prerelease);
+          const hasPre = m.releases.some((r) => r.prerelease);
+          const effectiveShowPre = getInitialShowPrereleases() || (!hasStable && hasPre);
+          setShowPrereleases(effectiveShowPre);
+          const visible = effectiveShowPre ? m.releases : m.releases.filter((r) => !r.prerelease);
+          const first = visible[0] ?? m.releases[0];
           setSelectedTag(first.tag);
           if (!first.variants[variantId]) {
             const avail = Object.keys(first.variants)[0] as "right_central" | "left_central" | undefined;
@@ -146,7 +158,22 @@ export default function App() {
     };
   }, [keyboardId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const selectedRelease = manifest?.releases.find((r) => r.tag === selectedTag) ?? manifest?.releases[0] ?? null;
+  const allReleases = manifest?.releases ?? [];
+  const hasStableReleases = allReleases.some((r) => !r.prerelease);
+  const hasPrereleases = allReleases.some((r) => r.prerelease);
+  const visibleReleases = showPrereleases
+    ? allReleases
+    : allReleases.filter((r) => !r.prerelease);
+  const selectedRelease =
+    visibleReleases.find((r) => r.tag === selectedTag) ?? visibleReleases[0] ?? null;
+
+  // Keep selectedTag in sync when toggling pre-release visibility
+  useEffect(() => {
+    if (visibleReleases.length === 0) return;
+    if (!visibleReleases.some((r) => r.tag === selectedTag)) {
+      setSelectedTag(visibleReleases[0].tag);
+    }
+  }, [showPrereleases, visibleReleases, selectedTag]);
 
   // Ensure variantId stays valid when release tag changes
   useEffect(() => {
@@ -342,20 +369,36 @@ export default function App() {
                     <label htmlFor="release-select">バージョン</label>
                     <select
                       id="release-select"
-                      value={selectedTag}
+                      value={selectedRelease?.tag ?? ""}
                       onChange={(e) => setSelectedTag(e.target.value)}
                     >
-                      {manifest.releases.map((rel) => (
+                      {visibleReleases.map((rel) => (
                         <option key={rel.tag} value={rel.tag}>
                           {rel.name || rel.tag}
-                          {rel.prerelease ? " [Pre-release]" : ""}
+                          {rel.prerelease ? " [テスト版 / Pre-release]" : ""}
                         </option>
                       ))}
                     </select>
+                    {hasPrereleases && hasStableReleases && (
+                      <label className="inline-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={showPrereleases}
+                          onChange={(e) => setShowPrereleases(e.target.checked)}
+                        />
+                        <span>プレリリース（テスト版）を表示</span>
+                      </label>
+                    )}
                   </div>
 
                   {selectedRelease && (
                     <>
+                      {selectedRelease.prerelease && !manifest.isDevLocal && (
+                        <div className="alert alert-warn" style={{ marginTop: 10, marginBottom: 0 }}>
+                          <strong>テスト版（Pre-release）を選択中：</strong>
+                          動作確認向けのプレリリースファームウェア（<code>{selectedRelease.tag}</code>）です。
+                        </div>
+                      )}
                       {selectedRelease.notesPreview && (
                         <p className="release-notes">{selectedRelease.notesPreview}</p>
                       )}

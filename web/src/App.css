@@ -242,6 +242,15 @@ select {
   min-width: 280px;
 }
 
+.inline-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
 .release-notes {
   margin: 10px 0 0;
   padding: 10px 12px;

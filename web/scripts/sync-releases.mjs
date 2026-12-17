@@ -18,7 +18,8 @@ const webDir = path.resolve(__dirname, "..");
 const catalogPath = path.join(webDir, "catalog", "keyboards.json");
 const outRoot = path.join(webDir, "public", "firmware");
 
-const MAX_RELEASES_PER_KEYBOARD = Number(process.env.MAX_RELEASES || 5);
+const MAX_STABLE_RELEASES = Number(process.env.MAX_STABLE_RELEASES || 5);
+const MAX_PRERELEASES = Number(process.env.MAX_PRERELEASES || 3);
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN || "";
 
 function globToRegex(pattern) {
@@ -68,7 +69,12 @@ async function syncKeyboard(kb) {
     console.warn(`[WARN] Could not fetch releases for ${kb.repo}: ${err.message}`);
   }
 
-  const published = rawReleases.filter((r) => !r.draft).slice(0, MAX_RELEASES_PER_KEYBOARD);
+  const nonDraft = rawReleases.filter((r) => !r.draft);
+  const stableList = nonDraft.filter((r) => !r.prerelease).slice(0, MAX_STABLE_RELEASES);
+  const preList = nonDraft.filter((r) => r.prerelease).slice(0, MAX_PRERELEASES);
+  // Keep chronological order (newest first) while ensuring both latest stable and latest pre-releases are mirrored
+  const selectedIds = new Set([...stableList, ...preList].map((r) => r.id));
+  const published = nonDraft.filter((r) => selectedIds.has(r.id));
   const manifestReleases = [];
 
   for (const rel of published) {
