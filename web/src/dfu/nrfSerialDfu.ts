@@ -369,24 +369,44 @@ export async function flashUf2ViaSerialDfu(
       ackQueue.length = 0;
       await writer.write(wireBytes);
 
-      const ack = await waitForAck(timeoutMs);
-      if (ack !== null) {
+      const deadline = performance.now() + timeoutMs;
+      while (true) {
+        const remainingMs = deadline - performance.now();
+        if (remainingMs <= 0) {
+          log(
+            `[${label}] Timed out after ${timeoutMs}ms waiting for ACK (seq=${seq}), attempt ${attempt}/${maxRetries}`,
+          );
+          break;
+        }
+
+        const ack = await waitForAck(remainingMs);
+        if (ack === null) {
+          log(
+            `[${label}] Timed out after ${timeoutMs}ms waiting for ACK (seq=${seq}), attempt ${attempt}/${maxRetries}`,
+          );
+          break;
+        }
+
         if (lastAck === null) {
           lastAck = ack;
           return ack;
         }
+
         const expectedAck = (lastAck + 1) % 8;
         if (ack === expectedAck) {
           lastAck = ack;
           return ack;
         }
+
+        // Ignore stale/duplicate ACKs from earlier packets and keep waiting
+        // within the current timeout window rather than immediately burning a retry.
         log(
-          `[${label}] Unexpected ACK=${ack} (expected ${expectedAck}, seq=${seq}), attempt ${attempt}/${maxRetries}`,
+          `[${label}] Ignored stale ACK=${ack} (expecting ${expectedAck}, seq=${seq}); continuing to wait...`,
         );
-      } else {
-        log(
-          `[${label}] Timed out after ${timeoutMs}ms waiting for ACK (seq=${seq}), attempt ${attempt}/${maxRetries}`,
-        );
+      }
+
+      if (attempt < maxRetries) {
+        await sleep(200);
       }
     }
 
@@ -427,7 +447,8 @@ export async function flashUf2ViaSerialDfu(
       "DFU_INIT_PACKET",
       initTimeoutMs,
     );
-    log(`DFU_INIT_PACKET ACKed (ack=${initAck}). Streaming ${packetTotal} data packets...`);
+    log(`DFU_INIT_PACKET ACKed (ack=${initAck}). Settling 150ms before streaming ${packetTotal} data packets...`);
+    await sleep(150);
 
     // 3. DFU_DATA_PACKET loop
     let bytesSent = 0;
@@ -711,6 +732,10 @@ export async function flashHalfSequence(
           "1200bps リモート移行に未対応の既存ファーム（v1.x / 現行 v2.0.0 等）か、ブートローダーポートが未許可です。リセットボタンを素早く 2 回押してから「ブートローダーポートを選択」を押してください。",
       };
     }
+
+    // Give Windows usbser.sys & Adafruit bootloader a brief settle window after USB re-enumeration
+    log("Bootloader enumerated after 1200-baud touch. Waiting 400ms to settle...");
+    await sleep(400);
   } else {
     throw new Error(
       `未対応のポートです（${formatPortLabel(opts.initialPort)}）。XIAO Bootloader (2886:0044) または ZMK (1D50:615E) を選択してください。`,

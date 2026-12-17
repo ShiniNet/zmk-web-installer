@@ -71,6 +71,7 @@ export default function App() {
   const [activePlan, setActivePlan] = useState<ResolvedFirmwarePlan | null>(null);
   const [centralResult, setCentralResult] = useState<HalfFlashCompletion | null>(null);
   const [peripheralResult, setPeripheralResult] = useState<HalfFlashCompletion | null>(null);
+  const [showCentralDoneModal, setShowCentralDoneModal] = useState<boolean>(false);
 
   // Serial port tracking
   const [grantedPorts, setGrantedPorts] = useState<SerialPort[]>([]);
@@ -222,6 +223,7 @@ export default function App() {
     setCentralResult(null);
     setPeripheralResult(null);
     setBleWarningConfirmed(false);
+    setShowCentralDoneModal(false);
   };
 
   const stepItems: Array<{ id: WizardStep; num: number; label: string; skipped?: boolean }> = [
@@ -544,12 +546,65 @@ export default function App() {
           onComplete={(res) => {
             setCentralResult(res);
             if (activePlan.peripheralUf2) {
-              setStep("flash_peripheral");
+              setShowCentralDoneModal(true);
             } else {
               setStep("done");
             }
           }}
         />
+      )}
+
+      {/* Modal: Explicit notification when Central is done & prompt to swap cable to Peripheral */}
+      {showCentralDoneModal && activePlan && centralResult && (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            className="modal-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="central-done-title"
+          >
+            <div className="modal-badge">1 台目（親機）完了</div>
+            <h2 id="central-done-title">
+              ✅ {activePlan.centralSide === "right" ? "右手側" : "左手側"}（親機）の書き込みが完了しました！
+            </h2>
+            <p className="modal-summary">
+              <code>{centralResult.fileName}</code> の書き込みが正常に終了しました（
+              {(centralResult.elapsedMs / 1000).toFixed(1)} 秒
+              {centralResult.resetDone ? "・設定リセット済み" : ""}）。
+            </p>
+
+            <div className="modal-next-box">
+              <div className="section-label">
+                次に 2 台目（{activePlan.peripheralSide === "right" ? "右手側" : "左手側"}・子機）を書き込む準備をしてください
+              </div>
+              <ol className="guide-list">
+                <li>
+                  <strong>
+                    1 台目（{activePlan.centralSide === "right" ? "右手側" : "左手側"}・親機）の USB-C ケーブルを PC から抜く
+                  </strong>
+                </li>
+                <li>
+                  <strong>
+                    2 台目（{activePlan.peripheralSide === "right" ? "右手側" : "左手側"}・子機）の USB-C ケーブルを PC に接続する
+                  </strong>
+                </li>
+              </ol>
+            </div>
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-lg"
+                onClick={() => {
+                  setShowCentralDoneModal(false);
+                  setStep("flash_peripheral");
+                }}
+              >
+                ケーブルを差し替えました — 2 台目（子機）の書き込みへ進む →
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* STEP 4: 2nd Half (Peripheral) */}

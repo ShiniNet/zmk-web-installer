@@ -751,3 +751,66 @@ code {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* Central-complete transition modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(2, 6, 23, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.modal-dialog {
+  width: 100%;
+  max-width: 560px;
+  background: #1e293b;
+  border: 2px solid #22c55e;
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+}
+
+.modal-badge {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #166534;
+  color: #bbf7d0;
+  margin-bottom: 10px;
+}
+
+.modal-dialog h2 {
+  margin: 0 0 10px;
+  font-size: 20px;
+}
+
+.modal-summary {
+  margin: 0 0 16px;
+  font-size: 14px;
+  color: #cbd5e1;
+  line-height: 1.5;
+}
+
+.modal-next-box {
+  background: #0f172a;
+  border: 1px solid #f59e0b;
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 20px;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.modal-actions .btn {
+  width: 100%;
+}

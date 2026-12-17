@@ -338,3 +338,81 @@ test("parseIdentityLine extracts kb, side, role, ver, and chip id", () => {
   assert.equal(parsed.id, "0123456789abcdef");
   assert.equal(parseIdentityLine("random noise"), null);
 });
+
+test("flashUf2ViaSerialDfu ignores stale/duplicate ACKs without burning retries", async () => {
+  const payloadBin = new Uint8Array(600);
+  for (let i = 0; i < payloadBin.length; i++) payloadBin[i] = i & 0xff;
+  const rxDecoder = new SlipDecoder();
+  let readController: ReadableStreamDefaultController<Uint8Array> | null = null;
+  let dataCount = 0;
+
+  class StaleAckBootloaderPort extends EventTarget implements SerialPort {
+    readable: ReadableStream<Uint8Array> | null = null;
+    writable: WritableStream<Uint8Array> | null = null;
+    getInfo() {
+      return { usbVendorId: 0x2886, usbProductId: 0x0044 };
+    }
+    async open() {
+      this.readable = new ReadableStream<Uint8Array>({
+        start(c) {
+          readController = c;
+        },
+      });
+      this.writable = new WritableStream<Uint8Array>({
+        write(chunk) {
+          rxDecoder.push(chunk, (frame) => {
+            const seq = frame[0] & 0x07;
+            const opcode = new DataView(frame.buffer, frame.byteOffset + 4, 4).getUint32(0, true);
+            const sendAck = (ackNr: number) => {
+              const b0 = (ackNr & 0x07) << 3;
+              const b3 = (~b0 + 1) & 0xff;
+              readController?.enqueue(slipEncode(new Uint8Array([b0, 0x00, 0x00, b3])));
+            };
+            if (opcode === DFU_DATA_PACKET) {
+              dataCount++;
+              if (dataCount === 2) {
+                // Inject 4 duplicate stale ACKs from previous packet before the real ACK
+                sendAck(seq);
+                sendAck(seq);
+                sendAck(seq);
+                sendAck(seq);
+              }
+            }
+            sendAck((seq + 1) & 0x07);
+          });
+        },
+      });
+    }
+    async close() {
+      try {
+        readController?.close();
+      } catch {
+        // Ignore
+      }
+      this.readable = null;
+      this.writable = null;
+    }
+    async setSignals() {}
+  }
+
+  const res = await flashUf2ViaSerialDfu(
+    new StaleAckBootloaderPort(),
+    {
+      fileName: "stale-ack.uf2",
+      uf2Bytes: 1536,
+      blockCount: 3,
+      baseAddr: 0x27000,
+      endAddr: 0x27000 + payloadBin.length,
+      familyId: NRF52840_FAMILY_ID,
+      isNrf52840: true,
+      bin: payloadBin,
+      crc16: calcCrc16(payloadBin),
+      embeddedMeta: null,
+      detectedKind: "unknown",
+      detectedHints: [],
+    },
+    { postStartDelayMs: 5, maxRetries: 2, packetTimeoutMs: 1000 },
+  );
+  assert.equal(res.bytesWritten, payloadBin.length);
+  assert.equal(dataCount, 2);
+});
