@@ -1,0 +1,13 @@
+/* SPDX-License-Identifier: MIT */
+
+/ {
+    chosen {
+        zmk,web-installer-uart = &web_installer_cdc_uart;
+    };
+};
+
+&zephyr_udc0 {
+    web_installer_cdc_uart: web_installer_cdc_uart {
+        compatible = "zephyr,cdc-acm-uart";
+    };
+};

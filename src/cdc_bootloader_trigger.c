@@ -24,7 +24,9 @@
 #define BOOTLOADER_TOUCH_BAUD 1200U
 #define REBOOT_DELAY_MS 150
 
-#if DT_HAS_CHOSEN(zmk_studio_rpc_uart)
+#if DT_HAS_CHOSEN(zmk_web_installer_uart)
+#define TRIGGER_UART_NODE DT_CHOSEN(zmk_web_installer_uart)
+#elif DT_HAS_CHOSEN(zmk_studio_rpc_uart)
 #define TRIGGER_UART_NODE DT_CHOSEN(zmk_studio_rpc_uart)
 #elif DT_HAS_CHOSEN(zephyr_console)
 #define TRIGGER_UART_NODE DT_CHOSEN(zephyr_console)

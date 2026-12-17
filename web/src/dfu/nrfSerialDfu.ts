@@ -497,6 +497,7 @@ export async function flashUf2ViaSerialDfu(
 
 export type HalfFlashStage =
   | "idle"
+  | "probing_identity"
   | "touch_1200"
   | "waiting_bootloader"
   | "flashing_reset"
@@ -504,10 +505,118 @@ export type HalfFlashStage =
   | "flashing_firmware"
   | "done";
 
+export interface ProbedDeviceIdentity {
+  kb?: string;
+  side?: string;
+  role?: string;
+  ver?: string;
+  id?: string;
+  raw: string;
+}
+
+export function parseIdentityLine(line: string): ProbedDeviceIdentity | null {
+  const m = line.match(/ZMK_WEB_INSTALLER_META:([A-Za-z0-9_.;=-]+)/);
+  if (!m) return null;
+  const info: ProbedDeviceIdentity = { raw: m[0] };
+  for (const kv of m[1].split(";")) {
+    const [k, v] = kv.split("=");
+    if (!k || !v) continue;
+    if (k === "kb") info.kb = v;
+    else if (k === "side") info.side = v;
+    else if (k === "role") info.role = v;
+    else if (k === "ver") info.ver = v;
+    else if (k === "id") info.id = v;
+  }
+  return info;
+}
+
+/**
+ * Probes a connected ZMK CDC ACM port (1D50:615E) with "ZMK_META?\n".
+ * Peripherals built with CONFIG_ZMK_WEB_INSTALLER_IDENTITY_QUERY reply within
+ * ~5-20ms; Centrals or legacy firmware ignore it and time out cleanly in 280ms.
+ */
+export async function probeDeviceIdentity(
+  port: SerialPort,
+  onLog?: (msg: string) => void,
+  timeoutMs = 280,
+): Promise<ProbedDeviceIdentity | null> {
+  if (!isZmkAppPort(port)) return null;
+  try {
+    await port.open({ baudRate: 115200, flowControl: "none" });
+  } catch {
+    return null;
+  }
+
+  if (!port.readable || !port.writable) {
+    try {
+      await port.close();
+    } catch {
+      // Ignore
+    }
+    return null;
+  }
+
+  const reader = port.readable.getReader();
+  const writer = port.writable.getWriter();
+  let acc = "";
+  let found: ProbedDeviceIdentity | null = null;
+
+  try {
+    await writer.write(new TextEncoder().encode("ZMK_META?\n"));
+    const deadline = performance.now() + timeoutMs;
+
+    while (performance.now() < deadline) {
+      const remain = Math.max(10, deadline - performance.now());
+      const readRes = await Promise.race([
+        reader.read(),
+        sleep(remain).then(() => ({ value: undefined, done: true, timedOut: true as const })),
+      ]);
+      if ("timedOut" in readRes || readRes.done) break;
+      if (readRes.value && readRes.value.length > 0) {
+        acc += new TextDecoder().decode(readRes.value);
+        const parsed = parseIdentityLine(acc);
+        if (parsed) {
+          found = parsed;
+          onLog?.(`Device identity detected: ${parsed.raw}`);
+          break;
+        }
+      }
+    }
+  } catch {
+    // Non-fatal; continue to 1200-baud touch
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // Ignore
+    }
+    try {
+      reader.releaseLock();
+    } catch {
+      // Ignore
+    }
+    try {
+      writer.releaseLock();
+    } catch {
+      // Ignore
+    }
+    try {
+      await port.close();
+    } catch {
+      // Ignore
+    }
+  }
+
+  return found;
+}
+
 export interface FlashHalfSequenceOptions {
   initialPort: SerialPort;
   targetUf2: ParsedUf2;
   resetUf2?: ParsedUf2 | null;
+  expectedSide?: "left" | "right";
+  expectedRole?: "central" | "peripheral";
+  skipIdentityCheck?: boolean;
   onStageChange?: (stage: HalfFlashStage, message: string) => void;
   onProgress?: (progress: DfuProgress) => void;
   onLog?: (message: string) => void;
@@ -515,17 +624,23 @@ export interface FlashHalfSequenceOptions {
 }
 
 export interface FlashHalfSequenceResult {
-  status: "success" | "manual_bootloader_needed" | "manual_reenter_after_reset_needed";
+  status:
+    | "success"
+    | "identity_mismatch"
+    | "manual_bootloader_needed"
+    | "manual_reenter_after_reset_needed";
   totalElapsedMs: number;
   resetDone: boolean;
   firmwareDone: boolean;
+  detectedIdentity?: ProbedDeviceIdentity | null;
   message: string;
 }
 
 /**
  * Orchestrates flashing one split keyboard half end-to-end:
- * 1. If connected to a normal ZMK port (1D50:615E), tries 1200-baud touch and waits
- *    for Seeed XIAO Bootloader (2886:0044) to auto-connect.
+ * 1. If connected to a normal ZMK port (1D50:615E), probes device identity (if
+ *    supported), warns on side/role mismatch unless bypassed, then tries
+ *    1200-baud touch and waits for Seeed XIAO Bootloader (2886:0044) to auto-connect.
  * 2. If resetUf2 is provided, flashes settings_reset_autoboot first and waits for
  *    automatic bootloader re-entry (~2.2s on real hardware).
  * 3. Flashes targetUf2 and completes cleanly.
@@ -536,10 +651,43 @@ export async function flashHalfSequence(
   const startedAt = performance.now();
   const log = opts.onLog ?? (() => {});
   let bootPort: SerialPort | null = null;
+  let detectedIdentity: ProbedDeviceIdentity | null = null;
 
   if (isXiaoBootloaderPort(opts.initialPort)) {
     bootPort = opts.initialPort;
   } else if (isZmkAppPort(opts.initialPort)) {
+    if (!opts.skipIdentityCheck && (opts.expectedSide || opts.expectedRole)) {
+      opts.onStageChange?.("probing_identity", "接続された基板の現在ファーム（左右・役割）を確認中…");
+      detectedIdentity = await probeDeviceIdentity(opts.initialPort, log);
+      if (detectedIdentity) {
+        const sideMismatch =
+          opts.expectedSide && detectedIdentity.side && detectedIdentity.side !== opts.expectedSide;
+        const roleMismatch =
+          opts.expectedRole && detectedIdentity.role && detectedIdentity.role !== opts.expectedRole;
+        if (sideMismatch || roleMismatch) {
+          const gotSideJa =
+            detectedIdentity.side === "right" ? "右手側" : detectedIdentity.side === "left" ? "左手側" : detectedIdentity.side;
+          const gotRoleJa =
+            detectedIdentity.role === "central"
+              ? "親機（Central）"
+              : detectedIdentity.role === "peripheral"
+                ? "子機（Peripheral）"
+                : detectedIdentity.role;
+          const expSideJa = opts.expectedSide === "right" ? "右手側" : "左手側";
+          const expRoleJa = opts.expectedRole === "central" ? "親機（Central）" : "子機（Peripheral）";
+          return {
+            status: "identity_mismatch",
+            totalElapsedMs: performance.now() - startedAt,
+            resetDone: false,
+            firmwareDone: false,
+            detectedIdentity,
+            message: `接続された基板には現在「${gotSideJa}・${gotRoleJa}」のファームウェアが入っています（現在の手順は「${expSideJa}・${expRoleJa}」用です）。取り違えでないか確認してください（右手親機↔左手親機の切り替え中であれば、そのまま上書きして問題ありません）。`,
+          };
+        }
+      }
+      await sleep(80);
+    }
+
     opts.onStageChange?.("touch_1200", "通常起動中のキーボードへ 1200bps リモート移行信号を送信しています…");
     await trigger1200BaudTouch(opts.initialPort, log);
 
@@ -558,6 +706,7 @@ export async function flashHalfSequence(
         totalElapsedMs: performance.now() - startedAt,
         resetDone: false,
         firmwareDone: false,
+        detectedIdentity,
         message:
           "1200bps リモート移行に未対応の既存ファーム（v1.x / 現行 v2.0.0 等）か、ブートローダーポートが未許可です。リセットボタンを素早く 2 回押してから「ブートローダーポートを選択」を押してください。",
       };
@@ -584,7 +733,6 @@ export async function flashHalfSequence(
     );
     log("Waiting for settings_reset_autoboot to wipe NVS and re-enter bootloader...");
 
-    // Wait for bootloader port to vanish (while reset app runs ~0.6-1.5s) and re-appear
     const reconnected = await waitForBootloaderPort({
       requireFreshConnect: true,
       minWaitMs: 1400,
@@ -599,12 +747,12 @@ export async function flashHalfSequence(
         totalElapsedMs: performance.now() - startedAt,
         resetDone: true,
         firmwareDone: false,
+        detectedIdentity,
         message:
           "設定リセットの書き込みは完了しましたが、ブートローダーの自動再検知がタイムアウトしました。リセットボタンを素早く 2 回押して「本ファームのみ続けて書き込む」を押してください。",
       };
     }
 
-    // Brief settle pause after USB re-enumeration before opening COM port
     await sleep(350);
     bootPort = reconnected;
   }
@@ -622,6 +770,7 @@ export async function flashHalfSequence(
     totalElapsedMs: performance.now() - startedAt,
     resetDone,
     firmwareDone: true,
+    detectedIdentity,
     message: `${opts.targetUf2.fileName} の書き込みが完了しました。`,
   };
 }

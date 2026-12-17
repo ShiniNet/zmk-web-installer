@@ -17,7 +17,12 @@ import {
   encodeHciPacket,
   parseHciAck,
 } from "./hci";
-import { flashUf2ViaSerialDfu, isXiaoBootloaderPort, isZmkAppPort } from "./nrfSerialDfu";
+import {
+  flashUf2ViaSerialDfu,
+  isXiaoBootloaderPort,
+  isZmkAppPort,
+  parseIdentityLine,
+} from "./nrfSerialDfu";
 import { SLIP_END, SLIP_ESC, SlipDecoder, slipEncode } from "./slip";
 import { NRF52840_FAMILY_ID, parseUf2 } from "./uf2";
 import { loadFirmwareBundle } from "./zipLoader";
@@ -319,4 +324,17 @@ test("resolveLocalBundlePlan auto-detects both right_central release ZIP and Git
   assert.equal(res2.plan.variantId, "right_central");
   assert.equal(res2.plan.centralUf2.fileName, "lalapadgen2_right_central rgbled_adapter-xiao_ble-zmk.uf2");
   assert.equal(res2.plan.peripheralUf2?.fileName, "lalapadgen2_left_peripheral rgbled_adapter-xiao_ble-zmk.uf2");
+});
+
+test("parseIdentityLine extracts kb, side, role, ver, and chip id", () => {
+  const parsed = parseIdentityLine(
+    "ZMK_WEB_INSTALLER_META:kb=lalapadgen2;side=right;role=peripheral;ver=2.0.0;id=0123456789abcdef;\n",
+  );
+  assert.ok(parsed);
+  assert.equal(parsed.kb, "lalapadgen2");
+  assert.equal(parsed.side, "right");
+  assert.equal(parsed.role, "peripheral");
+  assert.equal(parsed.ver, "2.0.0");
+  assert.equal(parsed.id, "0123456789abcdef");
+  assert.equal(parseIdentityLine("random noise"), null);
 });

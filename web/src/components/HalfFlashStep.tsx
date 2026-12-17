@@ -40,6 +40,7 @@ interface HalfFlashStepProps {
 
 const STAGE_LABEL: Record<HalfFlashStage, string> = {
   idle: "待機中",
+  probing_identity: "接続された基板の左右・役割を確認中",
   touch_1200: "1200bps リモート移行信号を送信中",
   waiting_bootloader: "ブートローダー起動を待機中",
   flashing_reset: "設定リセットファーム書き込み中",
@@ -72,6 +73,7 @@ export function HalfFlashStep({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [needsManualBoot, setNeedsManualBoot] = useState(false);
   const [resetAlreadyDone, setResetAlreadyDone] = useState(false);
+  const [mismatchPort, setMismatchPort] = useState<SerialPort | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -82,15 +84,19 @@ export function HalfFlashStep({
   const autoBootPort = grantedPorts.find(isXiaoBootloaderPort) ?? null;
   const autoZmkPort = grantedPorts.find(isZmkAppPort) ?? null;
 
-  const runFlashWithPort = async (port: SerialPort, skipResetOverride = false) => {
+  const runFlashWithPort = async (
+    port: SerialPort,
+    optsOverride: { skipReset?: boolean; skipIdentityCheck?: boolean } = {},
+  ) => {
     setBusy(true);
     setErrorMsg(null);
     setNeedsManualBoot(false);
+    setMismatchPort(null);
     setProgress(null);
 
     const controller = new AbortController();
     abortRef.current = controller;
-    const effectiveReset = doReset && !resetAlreadyDone && !skipResetOverride ? resetUf2 : null;
+    const effectiveReset = doReset && !resetAlreadyDone && !optsOverride.skipReset ? resetUf2 : null;
 
     try {
       onLog(`=== [${halfTitle}] Start flashing (port=${formatPortLabel(port)}, reset=${Boolean(effectiveReset)}) ===`);
@@ -98,6 +104,9 @@ export function HalfFlashStep({
         initialPort: port,
         targetUf2,
         resetUf2: effectiveReset,
+        expectedSide: side,
+        expectedRole: role,
+        skipIdentityCheck: optsOverride.skipIdentityCheck,
         onStageChange: (st, msg) => {
           setStage(st);
           setStageMessage(msg);
@@ -114,6 +123,10 @@ export function HalfFlashStep({
           resetDone: res.resetDone || resetAlreadyDone,
           elapsedMs: res.totalElapsedMs,
         });
+      } else if (res.status === "identity_mismatch") {
+        setMismatchPort(port);
+        setStage("idle");
+        setErrorMsg(res.message);
       } else if (res.status === "manual_bootloader_needed") {
         setNeedsManualBoot(true);
         setStage("idle");
@@ -136,9 +149,10 @@ export function HalfFlashStep({
     }
   };
 
-  const handlePickAndFlash = async (mode: "bootloader" | "auto_central", skipResetOverride = false) => {
+  const handlePickAndFlash = async (mode: "bootloader" | "auto", skipResetOverride = false) => {
     if (!navigator.serial) return;
     setErrorMsg(null);
+    setMismatchPort(null);
     try {
       const filters =
         mode === "bootloader"
@@ -150,7 +164,7 @@ export function HalfFlashStep({
       const port = await navigator.serial.requestPort({ filters });
       onLog(`User selected port: ${formatPortLabel(port)}`);
       await onPortsChanged();
-      await runFlashWithPort(port, skipResetOverride);
+      await runFlashWithPort(port, { skipReset: skipResetOverride });
     } catch (err) {
       if (err instanceof DOMException && err.name === "NotFoundError") {
         onLog("Port picker cancelled by user.");
@@ -193,34 +207,26 @@ export function HalfFlashStep({
 
       {errorMsg && (
         <div className="alert alert-danger">
-          <strong>案内 / エラー:</strong> {errorMsg}
+          <strong>案内 / 警告:</strong> {errorMsg}
+          {mismatchPort && !busy && (
+            <div style={{ marginTop: 10 }}>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={() => void runFlashWithPort(mismatchPort, { skipIdentityCheck: true })}
+              >
+                構成切り替え・意図した操作なのでこのまま上書きする
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Guided instructions */}
+      {/* Guided instructions (both Central & Peripheral support 1200bps on new firmware) */}
       <div className="instruction-box">
-        {role === "central" && !needsManualBoot ? (
+        {!needsManualBoot ? (
           <>
-            <div className="section-label">接続手順（親機／セントラル）</div>
-            <ol className="guide-list">
-              <li>
-                <strong>{sideJa}</strong> のみを USB-C ケーブルで PC に接続します。
-              </li>
-              <li>
-                <strong>v2.x 以降（1200bps 対応ファーム）</strong> をお使いの場合は、リセットボタンを押さずに下の{" "}
-                <strong>「接続して書き込み開始」</strong> を押すだけで自動でブートローダーへ切り替わります。
-              </li>
-              <li>
-                <strong>v1.x / 現行 v2.0.0 / 新品 XIAO</strong> の場合は、基板の{" "}
-                <strong>リセットボタンを素早く 2 回押し</strong>（または <code>MO(1)+MO(2)+J</code>）てから下のボタンを押してください。
-              </li>
-            </ol>
-          </>
-        ) : (
-          <>
-            <div className="section-label">
-              接続手順（{role === "peripheral" ? "子機／ペリフェラル" : "手動ブートローダーモード"}）
-            </div>
+            <div className="section-label">接続手順（{roleJa}）</div>
             <ol className="guide-list">
               {isSecondHalf && (
                 <li>
@@ -228,13 +234,29 @@ export function HalfFlashStep({
                 </li>
               )}
               <li>
-                <strong>{sideJa}</strong> を USB-C ケーブルで PC に接続します。
+                <strong>{sideJa}</strong> のみを USB-C ケーブルで PC に接続します。
               </li>
+              <li>
+                <strong>Web インストーラー対応ファーム（1200bps 対応）</strong> が入っている場合は、リセットボタンを押さずに下の{" "}
+                <strong>「ポートを選択して書き込み開始」</strong> を押すだけで自動でブートローダーへ切り替わります。
+              </li>
+              <li>
+                <strong>既存ファーム（v1.x / 現行 v2.0.0 / 新品 XIAO）</strong> の場合は、基板の{" "}
+                <strong>リセットボタンを素早く 2 回押し</strong>
+                {role === "central" ? "（または MO(1)+MO(2)+J）" : ""}
+                てから下のボタンを押してください。
+              </li>
+            </ol>
+          </>
+        ) : (
+          <>
+            <div className="section-label">手動ブートローダー手順</div>
+            <ol className="guide-list">
               <li>
                 <strong>{sideJa}</strong> の基板上にある <strong>リセットボタンを素早く 2 回押し</strong> てブートローダーモードに入ります。
               </li>
               <li>
-                下のボタンから表示される <code>USB シリアル デバイス (COMx)</code> を選択すると自動で書き込みが始まります
+                下のボタンから <code>USB シリアル デバイス (COMx)</code> を選択すると書き込みが始まります
                 {doReset && resetIsAutoboot && !resetAlreadyDone
                   ? "（リセット後の 2 回目ブートローダー移行も自動で行われます）"
                   : ""}
@@ -251,13 +273,13 @@ export function HalfFlashStep({
           <button
             type="button"
             className="btn btn-success btn-lg"
-            onClick={() => void runFlashWithPort(autoBootPort, resetAlreadyDone)}
+            onClick={() => void runFlashWithPort(autoBootPort, { skipReset: resetAlreadyDone })}
           >
             ⚡ ブートローダー自動検出済み — このまま{resetAlreadyDone ? "本ファームを" : ""}書き込む
           </button>
         )}
 
-        {role === "central" && !needsManualBoot && !resetAlreadyDone && (
+        {!needsManualBoot && !resetAlreadyDone && (
           <>
             {autoZmkPort && !autoBootPort && !busy && (
               <button
@@ -265,21 +287,30 @@ export function HalfFlashStep({
                 className="btn btn-primary btn-lg"
                 onClick={() => void runFlashWithPort(autoZmkPort)}
               >
-                🔄 検出済みキーボードへ自動移行して書き込む
+                🔄 検出済みキーボード（{sideJa}）へ自動移行して書き込む
               </button>
             )}
             <button
               type="button"
               className="btn btn-primary btn-lg"
               disabled={busy}
-              onClick={() => void handlePickAndFlash("auto_central")}
+              onClick={() => void handlePickAndFlash("auto")}
             >
               {busy ? "書き込み中…" : "ポートを選択して書き込み開始（自動移行／ブートローダー両対応）"}
             </button>
+            {!busy && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void handlePickAndFlash("bootloader")}
+              >
+                ブートローダー（2886:0044）のみ表示して選ぶ
+              </button>
+            )}
           </>
         )}
 
-        {(role === "peripheral" || needsManualBoot || resetAlreadyDone) && (
+        {(needsManualBoot || resetAlreadyDone) && (
           <button
             type="button"
             className="btn btn-primary btn-lg"
@@ -291,16 +322,6 @@ export function HalfFlashStep({
               : resetAlreadyDone
                 ? "ブートローダーを選択して本ファームを書き込む"
                 : "ブートローダーポートを選択して書き込み開始"}
-          </button>
-        )}
-
-        {role === "central" && !needsManualBoot && !resetAlreadyDone && !busy && (
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => void handlePickAndFlash("bootloader")}
-          >
-            ブートローダー（2886:0044）のみ表示して選ぶ
           </button>
         )}
 

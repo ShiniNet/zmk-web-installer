@@ -55,4 +55,15 @@ config ZMK_WEB_INSTALLER_1200_BAUD_TRIGGER
       zero idle power impact) on the active USB CDC ACM UART and reboots into
       UF2/DFU bootloader mode when the host sets baud rate to 1200 bps.
 
+config ZMK_WEB_INSTALLER_IDENTITY_QUERY
+    bool "Reply to 'ZMK_META?' identity query on dedicated zmk,web-installer-uart"
+    depends on USB_CDC_ACM && ZMK_WEB_INSTALLER_METADATA
+    select UART_INTERRUPT_DRIVEN
+    default n
+    help
+      Interrupt-driven (zero polling, zero battery impact) identity responder on
+      the dedicated zmk,web-installer-uart CDC ACM interface (used on split
+      peripherals where ZMK Studio RPC is not attached). Replies to 'ZMK_META?'
+      with keyboard ID, side, role, version, and hardware chip ID.
+
 endmenu
